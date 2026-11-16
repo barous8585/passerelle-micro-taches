@@ -302,7 +302,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;colo
     if (!me) return err("unauthenticated", 401, "Connexion requise");
 
     if (route === "me") return json({ user: publicUser(me) });
-    if (route === "lettre" && m === "GET") return json({ text: await lettre() });
+    /* la lettre est retirée : plus personne d'autre que le gardien ne peut la lire */
+    if (route === "lettre" && m === "GET") { if (!me || !me.isOwner) return err("not_found", 404); return json({ text: await lettre() }); }
     const mr = route.match(/^(?:intro-video|media\/(intro|son[1-4]))$/);
     if (mr && m === "GET") {
       const name = mr[1] || "intro", v = await privateMedia(url.origin, name); if (!v) return err("not_found", 404);

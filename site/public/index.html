@@ -5786,7 +5786,7 @@ figure img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-rad
   $('#codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') tryEnter(); });
 
   function enter() {
-    unlockAudio(); Music.start(); BG.sync();
+    unlockAudio(); Music.start(); BG.sync(); try { introUnlock(); } catch (e) {}
     if (BG.active) setTimeout(() => BG.next(), 400);
     $('#intro').classList.add('gone'); document.body.classList.add('entered');
     const hint = $('#hintBox');
@@ -5805,8 +5805,7 @@ figure img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-rad
       /* la visite habituelle : la lettre, puis la balade automatique */
       const usualVisit = async () => {
         setVisit(true, S.isOwner); markTourSeen();
-        /* la lettre ouvre chaque visite, avant la promenade */
-        { if (await showWelcome()) saveUserState({ welcomeSeen: Date.now() }); }
+        /* la lettre n'est plus montrée : la visite commence directement par la vidéo et la balade */
         await sleep(600); markStorySeen(); await autoVisit(true);
       };
       /* après le trophée de la chasse au cadre : la lettre et la balade, comme d'habitude */
