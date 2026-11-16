@@ -281,7 +281,7 @@ export default async (req: Request, context: Context) => {
       const appareil = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "téléphone Android" : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "PC Windows" : "appareil";
       const via = ({ qr: "QR code", app: "app installée", web: "site web" } as Record<string, string>)[String(b.via)] || "site web";
       const g = (context as any)?.geo || {}, t = Date.now();
-      await store("chateau-scans").setJSON(`scan/${t}-${Math.random().toString(36).slice(2, 7)}`, { t, appareil, ville: String(g.city || "").slice(0, 60), pays: String((g.country && g.country.name) || "").slice(0, 60), moment: "entrée dans le château · " + via });
+      await store("chateau-scans").setJSON(`scan/${t}-${Math.random().toString(36).slice(2, 7)}`, { t, appareil, ville: String(g.city || "").slice(0, 60), pays: String((g.country && g.country.name) || "").slice(0, 60), moment: (b.reprise ? "retour dans le château (app rouverte) · " : "entrée dans le château · ") + via });
       return json({ ok: true });
     }
     if (route === "journal" && m === "GET") {

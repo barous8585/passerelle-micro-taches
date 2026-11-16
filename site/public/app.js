@@ -111,6 +111,13 @@
     let sent = false;
     const send = () => { if (sent || !document.body || !document.body.classList.contains('entered')) return; sent = true; fetch('/api/entree', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ via }) }).catch(() => { sent = false; }); };
     const start = () => { send(); new MutationObserver(send).observe(document.body, { attributes: true, attributeFilter: ['class'] }); };
+    /* l'app rouverte depuis l'arrière-plan (sans rechargement) compte aussi comme une visite, après 5 min d'absence */
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (!hiddenAt || Date.now() - hiddenAt < 5 * 60 * 1000 || !document.body.classList.contains('entered')) return;
+      hiddenAt = 0; fetch('/api/entree', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ via, reprise: true }) }).catch(() => {});
+    });
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
   })();
   /* l'énigme, pilotée par le gardien : #enigme=envoyer (allume + notifie, après confirmation), #enigme=on, #enigme=off */
