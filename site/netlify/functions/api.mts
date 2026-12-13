@@ -135,6 +135,7 @@ async function enigme(): Promise<any | null> {
     return JSON.parse(Buffer.concat([d.update(b.subarray(12, b.length - 16)), d.final()]).toString("utf8")); } catch { return null; }
 }
 /* le jeu ne dure que 24 h après son envoi (premier envoi : 9 nov. 2026, 16h56) */
+const ANNONCE = "Thierno Ousmane avait laissé des modifications pour vous à différentes périodes de l'année. Aujourd'hui commence la première.";
 const ENIGME_SENT_0 = 1794239768620, ENIGME_DUREE = 24 * 3600 * 1000;
 const enigmeExpire = async () => (Number(await auth().get("meta/enigme_sent")) || ENIGME_SENT_0) + ENIGME_DUREE;
 const normAns = (x: string) => String(x || "").toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -239,8 +240,26 @@ export default async (req: Request, context: Context) => {
       if (!me) return err("auth", 401);
       if (!me.isOwner) return err("forbidden", 403);
       const others = (await allUsers()).filter((u) => !u.isOwner).map((u) => u.id);
-      const sent = await pushTo(others, { title: "Notre château", body: "Thierno Ousmane a laissé des modifications pour vous à différentes périodes de l'année. Aujourd'hui commence la première.", tag: "annonce", url: "/" });
+      await auth().set("meta/annonce_on", String(Date.now()));
+      for (const u of others) await auth().set(`annonce/rappel/${u}`, String(Date.now()));
+      const sent = await pushTo(others, { title: "Notre château", body: ANNONCE, tag: "annonce", url: "/" });
       return json({ ok: true, sent });
+    }
+    if (route === "annonce/stop" && m === "POST") {
+      if (!me) return err("auth", 401);
+      if (!me.isOwner) return err("forbidden", 403);
+      await auth().delete("meta/annonce_on");
+      return json({ ok: true });
+    }
+    /* elle a regardé le ciel de souvenirs jusqu'au bout : les rappels s'arrêtent */
+    if (route === "ciel/vu" && m === "POST") {
+      if (!me) return err("auth", 401);
+      if (me.isOwner) return json({ ok: true, preview: true });
+      const t = Date.now(), ua = req.headers.get("user-agent") || "", g = (context as any)?.geo || {};
+      const first = !(await auth().get(`ciel/vu/${me.id}`));
+      await auth().set(`ciel/vu/${me.id}`, String(t));
+      if (first) await store("chateau-scans").setJSON(`scan/${t}-${Math.random().toString(36).slice(2, 7)}`, { t, appareil: /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "téléphone Android" : "appareil", ville: String(g.city || "").slice(0, 60), pays: String((g.country && g.country.name) || "").slice(0, 60), moment: "a regardé le ciel de souvenirs jusqu'au bout" }).catch(() => {});
+      return json({ ok: true });
     }
     /* ───── l'énigme : visible pour elle seulement quand le gardien l'a allumée ───── */
     if (route === "enigme" && m === "GET") {
@@ -276,8 +295,20 @@ export default async (req: Request, context: Context) => {
     if (route === "enigme/rappel" && m === "POST") {
       const k = Netlify.env.get("LETTRE_KEY") || ((await auth().get("meta/lettre_key")) as string | null);
       if (!k || req.headers.get("x-cron") !== createHash("sha256").update(k + "|cron").digest("hex")) return err("forbidden", 403);
-      const E = await enigme(); if (!E) return json({ ok: false });
-      if ((await auth().get("meta/enigme_on")) !== E.id) return json({ ok: true, off: true });
+      /* l'annonce : toutes les 3 h tant qu'elle n'a pas regardé le ciel en entier, jamais la nuit */
+      let annonce = 0;
+      if (await auth().get("meta/annonce_on")) {
+        const nowA = Date.now(), hA = Number(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "numeric", hourCycle: "h23" }).format(nowA)), hourA = Number.isFinite(hA) ? hA : (new Date(nowA).getUTCHours() + 1) % 24;
+        if (hourA >= 9 && hourA < 23) for (const u of (await allUsers()).filter((x) => !x.isOwner)) {
+          if (await auth().get(`ciel/vu/${u.id}`)) continue;
+          const lk = `annonce/rappel/${u.id}`, last = Number(await auth().get(lk)) || 0;
+          if (nowA - last < 3 * 3600 * 1000 - 10 * 60 * 1000) continue;
+          annonce += await pushTo([u.id], { title: "Notre château", body: ANNONCE, tag: "annonce", url: "/" });
+          await auth().set(lk, String(nowA));
+        }
+      }
+      const E = await enigme(); if (!E) return json({ ok: false, annonce });
+      if ((await auth().get("meta/enigme_on")) !== E.id) return json({ ok: true, off: true, annonce });
       const sent = Number(await auth().get("meta/enigme_sent")) || ENIGME_SENT_0, exp = sent + ENIGME_DUREE, now = Date.now();
       if (now >= exp) { await auth().delete("meta/enigme_on"); return json({ ok: true, expired: true }); }
       const hour = Number(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "numeric", hourCycle: "h23" }).format(now));

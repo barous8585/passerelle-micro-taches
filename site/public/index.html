@@ -5518,7 +5518,7 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
         else if (t < TEND && cp) setCap(cp.m.date ? frDate(cp.m.date, { month: 'long', year: 'numeric' }) : '', cp.ch.virtual ? '' : (cp.ch.title || ''));
         else if (t >= TEND) setCap('', 'Notre château');
         if (dive > .85) el.style.opacity = String(Math.max(0, 1 - (dive - .85) / .15));
-        if (t >= TOTAL) { finish(); return; }
+        if (t >= TOTAL) { if (!S.isOwner && window.__chateauNetlify) fetch('/api/ciel/vu', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); finish(); return; }
         raf = requestAnimationFrame(frame);
       };
       requestAnimationFrame(() => { el.classList.add('on'); raf = requestAnimationFrame(frame); });
@@ -5529,7 +5529,8 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
     setVisit(true, S.isOwner);
     await motCard().catch(() => {});
     await skyIntro().catch(() => {});
-    setVisit(false);
+    await sleep(300);
+    if (S.visit) await autoVisit(true);
   }
   async function showNews(quiet) {
     const st = await loadUserState(), now = Date.now(), last = st.lastSeen || 0;
@@ -5931,10 +5932,10 @@ figure img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-rad
       /* la visite habituelle : la lettre, puis la balade automatique */
       const usualVisit = async () => {
         setVisit(true, S.isOwner); markTourSeen();
-        /* son mot et la case pour répondre, puis le ciel de souvenirs ; ensuite elle circule librement (plus de balade automatique) */
+        /* son mot et la case pour répondre, puis le ciel de souvenirs, puis la vidéo du hall et la balade comme d'habitude */
         if (!S.isOwner) await motCard().catch(() => {});
         await skyIntro().catch(() => {});
-        markStorySeen(); setVisit(false);
+        await sleep(300); markStorySeen(); await autoVisit(true);
       };
       /* après le trophée de la chasse au cadre : la lettre et la balade, comme d'habitude */
       S.afterEnigme = () => { S.afterEnigme = null; usualVisit().catch(() => {}); };

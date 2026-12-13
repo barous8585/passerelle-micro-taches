@@ -144,13 +144,21 @@
       api('mot/set', { text }).then((d) => box('Ton message d\'ouverture est installé (' + d.chars + ' caractères).')).catch((e) => box('Le message n\'a pas pu être installé : ' + (e.message || 'erreur'))); };
     go(0);
   })();
+  /* arrêter les rappels de l'annonce : #annonce=stop */
+  (function annonceStop() {
+    if (!/[#&]annonce=stop/.test(location.hash)) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    const go = (n) => { if (!(window.__chateauNetlify && window.__chateauNetlify.me)) { if (n < 120) setTimeout(() => go(n + 1), 1000); return; }
+      api('annonce/stop', {}).then(() => { const b = document.createElement('div'); b.textContent = 'Les rappels sont arrêtés.'; b.style.cssText = 'position:fixed;z-index:100002;left:50%;top:20px;transform:translateX(-50%);background:#1b1424;color:#f6efe2;border:1px solid rgba(214,178,110,.5);border-radius:14px;padding:14px 18px;font:15px/1.5 Jost,system-ui'; document.body.appendChild(b); setTimeout(() => b.remove(), 7000); }).catch(() => {}); };
+    go(0);
+  })();
   /* l'annonce : #annonce=envoyer, après confirmation */
   (function annonceAdmin() {
     if (!/[#&]annonce=envoyer/.test(location.hash)) return;
     history.replaceState(null, '', location.pathname + location.search);
     const box = (html) => { const b = document.createElement('div'); b.style.cssText = 'position:fixed;z-index:100002;left:50%;top:20px;transform:translateX(-50%);width:min(420px,92vw);background:#1b1424;color:#f6efe2;border:1px solid rgba(214,178,110,.5);border-radius:16px;padding:16px 18px;font:15px/1.5 Jost,system-ui;box-shadow:0 10px 30px rgba(0,0,0,.45)'; b.innerHTML = html; document.body.appendChild(b); return b; };
     const go = (n) => { if (!(window.__chateauNetlify && window.__chateauNetlify.me)) { if (n < 120) setTimeout(() => go(n + 1), 1000); return; }
-      const b = box('<b>Envoyer la notification ?</b><br>Elle recevra : « Thierno Ousmane a laissé des modifications pour vous à différentes périodes de l\'année. Aujourd\'hui commence la première. »<div style="display:flex;gap:8px;margin-top:12px"><button data-x="no" style="flex:1;padding:10px;border-radius:999px;border:0;background:rgba(255,255,255,.1);color:#f6efe2;font:inherit">Annuler</button><button data-x="yes" style="flex:1;padding:10px;border-radius:999px;border:0;background:linear-gradient(135deg,#f3c66b,#d6a24e);color:#2a1a10;font:inherit;font-weight:500">Envoyer</button></div>');
+      const b = box('<b>Envoyer la notification ?</b><br>Elle recevra : « Thierno Ousmane avait laissé des modifications pour vous à différentes périodes de l\'année. Aujourd\'hui commence la première. »<br><br>Ensuite, une notification repartira toutes les 3 heures (jamais entre 23h et 9h) tant qu\'elle n\'aura pas regardé le ciel de souvenirs jusqu\'au bout.<div style="display:flex;gap:8px;margin-top:12px"><button data-x="no" style="flex:1;padding:10px;border-radius:999px;border:0;background:rgba(255,255,255,.1);color:#f6efe2;font:inherit">Annuler</button><button data-x="yes" style="flex:1;padding:10px;border-radius:999px;border:0;background:linear-gradient(135deg,#f3c66b,#d6a24e);color:#2a1a10;font:inherit;font-weight:500">Envoyer</button></div>');
       b.querySelector('[data-x=no]').onclick = () => b.remove();
       b.querySelector('[data-x=yes]').onclick = async () => { b.textContent = 'Envoi…'; try { const d = await api('annonce/envoyer', {}); b.textContent = d.sent > 0 ? 'Notification envoyée sur son téléphone (' + d.sent + ').' : 'Aucun téléphone n\'a reçu la notification : l\'app a sans doute été supprimée ou ses notifications coupées.'; } catch (e) { b.textContent = 'Impossible : ' + (e.message || 'erreur'); } setTimeout(() => b.remove(), 12000); };
     };
