@@ -205,6 +205,43 @@ export default async (req: Request, context: Context) => {
 
     /* tout le reste demande une connexion */
     const me = await currentUser(req);
+    /* ───── le mot d'ouverture : son message, puis la case où elle peut répondre ─────
+       le texte est déposé par le gardien (lien privé #mot=…), jamais écrit dans le dépôt */
+    if (route === "mot" && m === "GET") {
+      if (!me) return err("auth", 401);
+      const text = ((await auth().get("meta/mot")) as string | null) || "";
+      const answered = me.isOwner ? false : !!(await auth().get(`mot/repondu/${me.id}`));
+      return json({ text, answered });
+    }
+    if (route === "mot/set" && m === "POST") {
+      if (!me) return err("auth", 401);
+      if (!me.isOwner) return err("forbidden", 403);
+      const b = (await req.json().catch(() => ({}))) as any, text = String(b.text || "").slice(0, 2000).trim();
+      if (!text) return err("empty", 400);
+      await auth().set("meta/mot", text);
+      return json({ ok: true, chars: text.length });
+    }
+    if (route === "mot/reponse" && m === "POST") {
+      if (!me) return err("auth", 401);
+      const b = (await req.json().catch(() => ({}))) as any, text = String(b.text || "").slice(0, 4000).trim();
+      if (!text) return err("empty", 400);
+      if (me.isOwner) return json({ ok: true, preview: true });
+      const t = Date.now(), ua = req.headers.get("user-agent") || "", g = (context as any)?.geo || {};
+      await store("chateau-reponses").setJSON(`r/${t}-${me.id}`, { t, from: me.id, text });
+      await auth().set(`mot/repondu/${me.id}`, String(t));
+      await store("chateau-scans").setJSON(`scan/${t}-${Math.random().toString(36).slice(2, 7)}`, { t, appareil: /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "téléphone Android" : "appareil", ville: String(g.city || "").slice(0, 60), pays: String((g.country && g.country.name) || "").slice(0, 60), moment: `💬 sa réponse : « ${text} »` }).catch(() => {});
+      const owners = (await allUsers()).filter((u) => u.isOwner).map((u) => u.id);
+      await pushTo(owners, { title: "Notre château", body: "Elle t'a répondu dans le château. Ouvre ton journal pour lire sa réponse.", tag: "reponse", url: "/api/journal" }).catch(() => 0);
+      return json({ ok: true });
+    }
+    /* l'annonce, envoyée par le gardien lui-même (lien privé #annonce=envoyer) */
+    if (route === "annonce/envoyer" && m === "POST") {
+      if (!me) return err("auth", 401);
+      if (!me.isOwner) return err("forbidden", 403);
+      const others = (await allUsers()).filter((u) => !u.isOwner).map((u) => u.id);
+      const sent = await pushTo(others, { title: "Notre château", body: "Thierno Ousmane a laissé des modifications pour vous à différentes périodes de l'année. Aujourd'hui commence la première.", tag: "annonce", url: "/" });
+      return json({ ok: true, sent });
+    }
     /* ───── l'énigme : visible pour elle seulement quand le gardien l'a allumée ───── */
     if (route === "enigme" && m === "GET") {
       if (!me) return err("auth", 401);

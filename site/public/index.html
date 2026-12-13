@@ -254,6 +254,19 @@
   #sky .cap .t { font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-size: clamp(22px, 5.4vw, 34px); line-height: 1.25; margin-top: 8px; min-height: 1.3em; opacity: 0; transition: opacity .8s; text-shadow: 0 2px 16px rgba(0,0,0,.8); }
   #sky .cap .v { opacity: 1; }
   #sky .skip { position: absolute; right: 14px; top: calc(14px + env(safe-area-inset-top)); background: rgba(255,255,255,.08); color: rgba(246,239,226,.8); border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: 7px 14px; font: 400 12.5px "Jost", sans-serif; cursor: pointer; }
+  /* ── le mot d'ouverture ── */
+  #mot { position: fixed; inset: 0; z-index: 58; display: flex; align-items: center; justify-content: center; padding: 20px; background: #04060f; opacity: 0; transition: opacity 1s; }
+  #mot.on { opacity: 1; }
+  #mot .card2 { width: min(460px, 100%); color: #f6efe2; text-align: center; }
+  #mot .txt { font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-size: clamp(21px, 5vw, 27px); line-height: 1.5; white-space: pre-line; }
+  #mot textarea { box-sizing: border-box; width: 100%; min-height: 110px; margin-top: 26px; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(214,178,110,.35); background: rgba(255,255,255,.05); color: #f6efe2; font: 400 16px/1.5 "Jost", sans-serif; resize: vertical; outline: none; }
+  #mot textarea:focus { border-color: #d6b26e; }
+  #mot .row { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+  #mot button { padding: 12px 22px; border-radius: 999px; font: 400 14px "Jost", sans-serif; cursor: pointer; }
+  #mot .send { background: #d6b26e; color: #1b1608; border: 0; font-weight: 500; }
+  #mot .send:disabled { opacity: .5; }
+  #mot .later { background: transparent; color: rgba(246,239,226,.65); border: 1px solid rgba(255,255,255,.16); }
+  #mot .ok { margin-top: 18px; font-size: 14px; color: #e2bf7c; min-height: 20px; }
   #fade { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity .45s; }
   #fade.on { opacity: 1; }
 
@@ -5414,17 +5427,41 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
      Une étoile par chapitre s'allume dans l'ordre de votre histoire, et le fil qui les relie dessine un cœur.
      Puis on plonge dans le château.
      ════════════════════════════════════════════ */
+  /* ════════════════════════════════════════════
+     LE MOT D'OUVERTURE : son message, puis une case pour lui répondre
+     ════════════════════════════════════════════ */
+  async function motCard() {
+    if (!window.__chateauNetlify) return;
+    let d = null; try { const r = await fetch('/api/mot', { credentials: 'same-origin' }); if (r.ok) d = await r.json(); } catch (e) {}
+    if (!d || !d.text || d.answered) return;
+    return new Promise((resolve) => {
+      const ta = h('textarea', { placeholder: 'Écris ta réponse ici…', maxlength: '4000' });
+      const send = h('button', { type: 'button', class: 'send', text: 'Envoyer' }), later = h('button', { type: 'button', class: 'later', text: 'Plus tard' }), ok = h('div', { class: 'ok' });
+      const el = h('div', { id: 'mot' }, h('div', { class: 'card2' }, h('div', { class: 'txt', text: d.text }), ta, h('div', { class: 'row' }, later, send), ok));
+      document.body.appendChild(el); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on')));
+      const close = () => { el.classList.remove('on'); setTimeout(() => { el.remove(); resolve(); }, 1000); };
+      later.onclick = close;
+      send.onclick = async () => {
+        const text = ta.value.trim(); if (!text) { ta.focus(); return; }
+        send.disabled = true; later.disabled = true;
+        try { const r = await fetch('/api/mot/reponse', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }); if (!r.ok) throw new Error();
+          ok.textContent = 'Ton message est bien arrivé. Merci.'; ta.disabled = true; setTimeout(close, 2200);
+        } catch (e) { ok.textContent = 'Le message n’est pas parti. Vérifie ta connexion et réessaie.'; send.disabled = false; later.disabled = false; }
+      };
+    });
+  }
+
+  /* ════════════════════════════════════════════
+     LE CIEL DE SOUVENIRS : toutes les photos du château deviennent des étoiles,
+     elles s'allument une à une dans l'ordre de votre histoire et dessinent un cœur,
+     puis on plonge dans le château.
+     ════════════════════════════════════════════ */
   function skyIntro() {
-    const chapters = sortedChapters().filter((c) => !c.virtual);
-    const steps = chapters.map((c) => {
-      const mems = memoriesOf(c.id, chapters).filter((m) => m.thumb || m.asset);
-      if (!mems.length) return null;
-      const cover = mems.find((m) => m.wall === true) || mems[Math.floor(mems.length / 2)];
-      const dates = mems.map((m) => m.date).filter(Boolean).sort();
-      const when = dates.length ? frDate(dates[0], { month: 'long', year: 'numeric' }) : '';
-      return { title: c.title || '', when, cover, n: mems.length };
-    }).filter(Boolean);
-    if (!steps.length) return Promise.resolve();
+    const chapters = sortedChapters();
+    const photos = [];
+    chapters.forEach((c) => memoriesOf(c.id, chapters).forEach((m) => { if (m.thumb || m.asset) photos.push({ m, ch: c }); }));
+    if (!photos.length) return Promise.resolve();
+    const N = photos.length;
     return new Promise((resolve) => {
       const el = h('div', { id: 'sky' }); const cv = h('canvas'); const cap = h('div', { class: 'cap' }, h('div', { class: 'k' }), h('div', { class: 't' }));
       const skip = h('button', { type: 'button', class: 'skip', text: 'Passer ›' });
@@ -5432,54 +5469,54 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
       const ctx = cv.getContext('2d'); let W = 0, H = 0, dpr = 1;
       const size = () => { dpr = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
       size(); addEventListener('resize', size);
-      /* les étoiles de fond, et une étoile par souvenir */
       let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      const dust = [...Array(260)].map(() => ({ x: rnd(), y: rnd(), r: .3 + rnd() * .9, p: rnd() * 6.28, s: .6 + rnd() * 1.6 }));
-      const memStars = [...Array(Math.min(S.memories.length, 600))].map(() => ({ x: rnd(), y: rnd(), r: .6 + rnd() * 1.1, p: rnd() * 6.28, d: rnd() }));
-      /* le cœur : une position par chapitre, dans l'ordre */
-      const K = steps.length;
-      const heartPt = (t) => { const a = Math.PI - t * Math.PI * 2; return { x: 16 * Math.pow(Math.sin(a), 3) / 17, y: -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 17 }; };
-      const pts = steps.map((_, i) => heartPt(K === 1 ? 0 : i / K));
-      const place = (p) => { const sc = Math.min(W, H * .9) * .36; return { x: W / 2 + p.x * sc, y: H * .44 + p.y * sc }; };
-      /* les photos de couverture, chargées d'avance */
-      steps.forEach((st) => { st.img = null; mediaSrc(st.cover.thumb || st.cover.asset).then((u) => { if (!u) return; const im = new Image(); im.onload = () => { st.img = im; }; im.src = u; }).catch(() => {}); });
-      const glow = document.createElement('canvas'); glow.width = glow.height = 64; { const g = glow.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, 'rgba(255,240,205,1)'); rg.addColorStop(.18, 'rgba(255,214,150,.75)'); rg.addColorStop(1, 'rgba(255,190,120,0)'); g.fillStyle = rg; g.fillRect(0, 0, 64, 64); }
-      /* le temps : arrivée des étoiles, puis un chapitre après l'autre, puis le cœur se ferme */
-      const per = Math.max(1.7, Math.min(3, 30 / K)), T0 = 3.2, TEND = T0 + K * per, TOTAL = TEND + 5.5;
+      const dust = [...Array(240)].map(() => ({ x: rnd(), y: rnd(), r: .3 + rnd() * .9, p: rnd() * 6.28, s: .6 + rnd() * 1.6 }));
+      /* chaque photo a sa place sur le cœur : plusieurs rangs, de la pointe vers le haut, dans l'ordre du temps */
+      const heart = (t) => { const a = Math.PI - t * Math.PI * 2; return { x: 16 * Math.pow(Math.sin(a), 3) / 17, y: -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 17 }; };
+      const rings = N > 360 ? 3 : N > 140 ? 2 : 1;
+      photos.forEach((p, i) => { const ring = i % rings, k = rings === 1 ? 1 : 1 - ring * .13, q = heart((i + .5) / N); p.hx = q.x * k + (rnd() - .5) * .03; p.hy = q.y * k + (rnd() - .5) * .03; p.img = null; });
+      const place = (p) => { const sc = Math.min(W, H * .9) * .38; return { x: W / 2 + p.hx * sc, y: H * .44 + p.hy * sc }; };
+      /* les miniatures, chargées dans l'ordre et réduites en petits médaillons ronds */
+      const RES = 128; let next = 0, done = false;
+      const loadOne = () => { if (done || next >= N) return; const p = photos[next++];
+        mediaSrc(p.m.thumb || p.m.asset).then((u) => new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = ko; im.src = u; })).then((im) => {
+          const c = document.createElement('canvas'); c.width = c.height = RES; const g = c.getContext('2d'); const k = Math.max(RES / im.naturalWidth, RES / im.naturalHeight);
+          g.drawImage(im, (RES - im.naturalWidth * k) / 2, (RES - im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k);
+          g.globalCompositeOperation = 'destination-in'; g.beginPath(); g.arc(RES / 2, RES / 2, RES / 2, 0, 6.29); g.fill(); p.img = c; im.src = '';
+        }).catch(() => {}).finally(loadOne); };
+      for (let i = 0; i < 6; i++) loadOne();
+      const glow = document.createElement('canvas'); glow.width = glow.height = 64; { const g = glow.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, 'rgba(255,240,205,1)'); rg.addColorStop(.2, 'rgba(255,214,150,.7)'); rg.addColorStop(1, 'rgba(255,190,120,0)'); g.fillStyle = rg; g.fillRect(0, 0, 64, 64); }
+      /* le temps : quelques secondes de ciel, puis les photos s'allument une à une, puis le cœur brille, puis la plongée */
+      const T0 = 3, D = Math.max(14, Math.min(42, N * .08)), TEND = T0 + D, TOTAL = TEND + 6;
       const kEl = cap.querySelector('.k'), tEl = cap.querySelector('.t');
-      let shown = -2, done = false, t0 = performance.now(), raf = 0;
-      const setCap = (k, t) => { kEl.classList.remove('v'); tEl.classList.remove('v'); setTimeout(() => { kEl.textContent = k; tEl.textContent = t; if (k) kEl.classList.add('v'); if (t) tEl.classList.add('v'); }, 350); };
+      let capKey = '', raf = 0, curIdx = -1, curAt = 0; const t0 = performance.now();
+      const setCap = (k, t) => { const key = k + '|' + t; if (key === capKey) return; capKey = key; kEl.classList.remove('v'); tEl.classList.remove('v'); setTimeout(() => { kEl.textContent = k; tEl.textContent = t; if (k) kEl.classList.add('v'); if (t) tEl.classList.add('v'); }, 300); };
       const finish = () => { if (done) return; done = true; cancelAnimationFrame(raf); el.classList.remove('on'); removeEventListener('resize', size); setTimeout(() => { el.remove(); resolve(); }, 1300); };
       skip.onclick = finish;
       const frame = (now) => {
         const t = (now - t0) / 1000; ctx.clearRect(0, 0, W, H);
         const bg = ctx.createRadialGradient(W / 2, H * .45, 0, W / 2, H * .45, Math.max(W, H) * .75); bg.addColorStop(0, '#111833'); bg.addColorStop(1, '#04060f'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-        /* plongée finale : tout grandit vers le centre */
         const dive = Math.max(0, Math.min(1, (t - (TOTAL - 2.2)) / 2.2)), zoom = 1 + dive * dive * 5;
         ctx.save(); ctx.translate(W / 2, H * .44); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * .44);
         dust.forEach((d) => { ctx.globalAlpha = .25 + .35 * (.5 + .5 * Math.sin(t * d.s + d.p)); ctx.fillStyle = '#cfd8ff'; ctx.fillRect(d.x * W, d.y * H, d.r, d.r); });
-        const memIn = Math.min(1, t / 2.6);
-        memStars.forEach((m) => { if (m.d > memIn) return; ctx.globalAlpha = (.35 + .4 * (.5 + .5 * Math.sin(t * 1.3 + m.p))) * (t > TEND ? 1 : .8); ctx.fillStyle = '#ffe9c4'; ctx.beginPath(); ctx.arc(m.x * W, m.y * H, m.r, 0, 6.29); ctx.fill(); });
-        /* le fil */
-        const prog = Math.max(0, (t - T0) / per), lit = Math.min(K, Math.floor(prog) + 1), closeT = Math.max(0, Math.min(1, (t - TEND) / 1.6));
-        ctx.globalAlpha = .85; ctx.strokeStyle = '#f3d79a'; ctx.lineWidth = 1.4; ctx.shadowColor = 'rgba(243,215,154,.8)'; ctx.shadowBlur = 8; ctx.beginPath();
-        for (let i = 0; i < lit; i++) { const P = place(pts[i]); if (i === 0) ctx.moveTo(P.x, P.y); else { const A = place(pts[i - 1]), f = i === lit - 1 && t < TEND ? Math.min(1, (prog - (lit - 1)) * 2.2) : 1; ctx.lineTo(A.x + (P.x - A.x) * f, A.y + (P.y - A.y) * f); } }
-        if (closeT > 0 && K > 1) { const A = place(pts[K - 1]), P = place(pts[0]); ctx.lineTo(A.x + (P.x - A.x) * closeT, A.y + (P.y - A.y) * closeT); }
-        if (t >= T0) ctx.stroke(); ctx.shadowBlur = 0;
-        /* les étoiles de l'histoire */
-        for (let i = 0; i < K; i++) {
-          if (t < T0 + i * per) break;
-          const P = place(pts[i]), age = t - (T0 + i * per), pulse = age < .6 ? 1 + (1 - age / .6) * 1.8 : 1 + .12 * Math.sin(t * 2 + i), big = (t > TEND ? 1.35 : 1) * pulse;
-          ctx.globalAlpha = 1; ctx.drawImage(glow, P.x - 16 * big, P.y - 16 * big, 32 * big, 32 * big);
-          /* la photo du chapitre, en médaillon, le temps du chapitre */
-          const st = steps[i], cur = i === lit - 1 && t < TEND;
-          if (st.img && cur) { const a = Math.min(1, age / .5) * Math.min(1, (per - age) / .5), R = Math.min(W, H) * .13; if (a > 0) { const cx = W / 2, cy = H * .44; ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.29); ctx.clip(); const iw = st.img.naturalWidth, ih = st.img.naturalHeight, k = Math.max(2 * R / iw, 2 * R / ih); ctx.drawImage(st.img, cx - iw * k / 2, cy - ih * k / 2, iw * k, ih * k); ctx.restore(); ctx.globalAlpha = a * .7; ctx.strokeStyle = '#f3d79a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R + 3, 0, 6.29); ctx.stroke(); } }
+        const lit = t < T0 ? 0 : Math.min(N, Math.floor((t - T0) / D * N) + 1);
+        const sc = Math.min(W, H * .9) * .38, r = Math.max(4, Math.min(12, sc * 2.4 / Math.sqrt(N + 4) * (rings > 1 ? .8 : 1)));
+        /* le fil doré qui suit le temps */
+        if (lit > 1) { ctx.globalAlpha = .35; ctx.strokeStyle = '#f3d79a'; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < lit; i += rings) { const P = place(photos[i]); i ? ctx.lineTo(P.x, P.y) : ctx.moveTo(P.x, P.y); } ctx.stroke(); }
+        for (let i = 0; i < lit; i++) {
+          const p = photos[i], P = place(p), age = t - (T0 + i / N * D), pop = age < .5 ? 1 + (1 - age / .5) * 1.4 : 1, shine = t > TEND ? 1 + .25 * Math.sin(t * 3 + i * .3) : 1;
+          ctx.globalAlpha = age < .5 ? .75 : (t > TEND ? .3 : .16); const gr = r * 1.7 * pop * shine; ctx.drawImage(glow, P.x - gr, P.y - gr, gr * 2, gr * 2);
+          if (p.img) { ctx.globalAlpha = Math.min(1, age / .4); const rr = r * pop; ctx.drawImage(p.img, P.x - rr, P.y - rr, rr * 2, rr * 2); }
         }
+        /* la photo du moment, en grand au centre */
+        if (lit > 0 && t < TEND) { let j = lit - 1; while (j > 0 && !photos[j].img) j--; if (j !== curIdx && (now - curAt > 350 || curIdx < 0)) { curIdx = j; curAt = now; } }
+        const cp = curIdx >= 0 ? photos[curIdx] : null;
+        if (cp && cp.img && t < TEND + .8) { const a = Math.min(1, (TEND + .8 - t) / .8), R = Math.min(W, H) * .12; ctx.globalAlpha = a; ctx.drawImage(cp.img, W / 2 - R, H * .44 - R, R * 2, R * 2); ctx.globalAlpha = a * .7; ctx.strokeStyle = '#f3d79a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(W / 2, H * .44, R + 3, 0, 6.29); ctx.stroke(); }
         ctx.restore(); ctx.globalAlpha = 1;
-        /* les légendes */
-        const want = t < T0 ? -1 : t < TEND ? lit - 1 : K;
-        if (want !== shown) { shown = want;
-          if (want === -1) setCap('', 'Notre histoire'); else if (want < K) setCap([steps[want].when, `${want + 1} / ${K}`].filter(Boolean).join(' · '), steps[want].title || ''); else setCap('', 'Notre château'); }
+        /* la légende : le mois et le chapitre de la photo du moment */
+        if (t < T0) setCap('', 'Notre histoire');
+        else if (t < TEND && cp) setCap(cp.m.date ? frDate(cp.m.date, { month: 'long', year: 'numeric' }) : '', cp.ch.virtual ? '' : (cp.ch.title || ''));
+        else if (t >= TEND) setCap('', 'Notre château');
         if (dive > .85) el.style.opacity = String(Math.max(0, 1 - (dive - .85) / .15));
         if (t >= TOTAL) { finish(); return; }
         raf = requestAnimationFrame(frame);
@@ -5490,9 +5527,9 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
   async function playArrival() {
     if (S.tour) return;
     setVisit(true, S.isOwner);
+    await motCard().catch(() => {});
     await skyIntro().catch(() => {});
-    await sleep(300);
-    if (S.visit) await autoVisit(true);
+    setVisit(false);
   }
   async function showNews(quiet) {
     const st = await loadUserState(), now = Date.now(), last = st.lastSeen || 0;
@@ -5894,9 +5931,10 @@ figure img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-rad
       /* la visite habituelle : la lettre, puis la balade automatique */
       const usualVisit = async () => {
         setVisit(true, S.isOwner); markTourSeen();
-        /* la lettre n'est plus montrée : le ciel de souvenirs, puis la vidéo et la balade */
+        /* son mot et la case pour répondre, puis le ciel de souvenirs ; ensuite elle circule librement (plus de balade automatique) */
+        if (!S.isOwner) await motCard().catch(() => {});
         await skyIntro().catch(() => {});
-        await sleep(300); markStorySeen(); await autoVisit(true);
+        markStorySeen(); setVisit(false);
       };
       /* après le trophée de la chasse au cadre : la lettre et la balade, comme d'habitude */
       S.afterEnigme = () => { S.afterEnigme = null; usualVisit().catch(() => {}); };
