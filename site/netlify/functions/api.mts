@@ -245,6 +245,16 @@ export default async (req: Request, context: Context) => {
       const sent = await pushTo(others, { title: "Notre château", body: ANNONCE, tag: "annonce", url: "/" });
       return json({ ok: true, sent });
     }
+    /* accusé du téléphone : la notification est apparue, ou elle l'a touchée */
+    if (route === "push/accuse" && m === "POST") {
+      if (!me) return err("auth", 401);
+      if (me.isOwner) return json({ ok: true });
+      const b = (await req.json().catch(() => ({}))) as any, t = Date.now(), ua = req.headers.get("user-agent") || "";
+      const quoi = ({ annonce: "l'annonce", enigme: "l'énigme", "enigme-rappel": "le rappel d'énigme" } as Record<string, string>)[String(b.tag)] || "une notification";
+      const moment = b.etat === "touchee" ? `a touché la notification (${quoi})` : `notification affichée sur son téléphone (${quoi})`;
+      await store("chateau-scans").setJSON(`scan/${t}-${Math.random().toString(36).slice(2, 7)}`, { t, appareil: /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "téléphone Android" : "appareil", ville: "", pays: "", moment }).catch(() => {});
+      return json({ ok: true });
+    }
     if (route === "annonce/stop" && m === "POST") {
       if (!me) return err("auth", 401);
       if (!me.isOwner) return err("forbidden", 403);
