@@ -244,6 +244,16 @@
   #visitShield .cap.v { opacity: 1; }
   #visitShield .cap .k { font: 500 10.5px "Jost", sans-serif; letter-spacing: .36em; text-transform: uppercase; color: #e2bf7c; }
   #visitShield .cap .t { font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-size: 24px; margin-top: 4px; }
+
+  /* ── le ciel de souvenirs : chaque photo est une étoile, l'histoire se dessine dans l'ordre ── */
+  #sky { position: fixed; inset: 0; z-index: 57; background: #04060f; opacity: 0; transition: opacity 1.2s; touch-action: none; }
+  #sky.on { opacity: 1; }
+  #sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #sky .cap { position: absolute; left: 50%; bottom: calc(9vh + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(640px, calc(100% - 32px)); text-align: center; color: #f6efe2; pointer-events: none; }
+  #sky .cap .k { font: 500 11px "Jost", sans-serif; letter-spacing: .36em; text-transform: uppercase; color: #e2bf7c; min-height: 13px; opacity: 0; transition: opacity .8s; }
+  #sky .cap .t { font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-size: clamp(22px, 5.4vw, 34px); line-height: 1.25; margin-top: 8px; min-height: 1.3em; opacity: 0; transition: opacity .8s; text-shadow: 0 2px 16px rgba(0,0,0,.8); }
+  #sky .cap .v { opacity: 1; }
+  #sky .skip { position: absolute; right: 14px; top: calc(14px + env(safe-area-inset-top)); background: rgba(255,255,255,.08); color: rgba(246,239,226,.8); border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: 7px 14px; font: 400 12.5px "Jost", sans-serif; cursor: pointer; }
   #fade { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity .45s; }
   #fade.on { opacity: 1; }
 
@@ -5398,11 +5408,90 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
   $('#visitShield .vre').addEventListener('click', () => { VS.token++; S.visiting = false; S.tour = false; visitCap('', ''); setVisit(false); toast('Tu peux te promener librement ✨'); });
   $('#visitShield .vout').addEventListener('click', () => { setVisit(false); });
   $('#visitShield .vmus').addEventListener('click', () => Music.toggle());
+
+  /* ════════════════════════════════════════════
+     LE CIEL DE SOUVENIRS : avant d'entrer, chaque photo devient une étoile.
+     Une étoile par chapitre s'allume dans l'ordre de votre histoire, et le fil qui les relie dessine un cœur.
+     Puis on plonge dans le château.
+     ════════════════════════════════════════════ */
+  function skyIntro() {
+    const chapters = sortedChapters().filter((c) => !c.virtual);
+    const steps = chapters.map((c) => {
+      const mems = memoriesOf(c.id, chapters).filter((m) => m.thumb || m.asset);
+      if (!mems.length) return null;
+      const cover = mems.find((m) => m.wall === true) || mems[Math.floor(mems.length / 2)];
+      const dates = mems.map((m) => m.date).filter(Boolean).sort();
+      const when = dates.length ? frDate(dates[0], { month: 'long', year: 'numeric' }) : '';
+      return { title: c.title || '', when, cover, n: mems.length };
+    }).filter(Boolean);
+    if (!steps.length) return Promise.resolve();
+    return new Promise((resolve) => {
+      const el = h('div', { id: 'sky' }); const cv = h('canvas'); const cap = h('div', { class: 'cap' }, h('div', { class: 'k' }), h('div', { class: 't' }));
+      const skip = h('button', { type: 'button', class: 'skip', text: 'Passer ›' });
+      el.append(cv, cap, skip); document.body.appendChild(el);
+      const ctx = cv.getContext('2d'); let W = 0, H = 0, dpr = 1;
+      const size = () => { dpr = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+      size(); addEventListener('resize', size);
+      /* les étoiles de fond, et une étoile par souvenir */
+      let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const dust = [...Array(260)].map(() => ({ x: rnd(), y: rnd(), r: .3 + rnd() * .9, p: rnd() * 6.28, s: .6 + rnd() * 1.6 }));
+      const memStars = [...Array(Math.min(S.memories.length, 600))].map(() => ({ x: rnd(), y: rnd(), r: .6 + rnd() * 1.1, p: rnd() * 6.28, d: rnd() }));
+      /* le cœur : une position par chapitre, dans l'ordre */
+      const K = steps.length;
+      const heartPt = (t) => { const a = Math.PI - t * Math.PI * 2; return { x: 16 * Math.pow(Math.sin(a), 3) / 17, y: -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 17 }; };
+      const pts = steps.map((_, i) => heartPt(K === 1 ? 0 : i / K));
+      const place = (p) => { const sc = Math.min(W, H * .9) * .36; return { x: W / 2 + p.x * sc, y: H * .44 + p.y * sc }; };
+      /* les photos de couverture, chargées d'avance */
+      steps.forEach((st) => { st.img = null; mediaSrc(st.cover.thumb || st.cover.asset).then((u) => { if (!u) return; const im = new Image(); im.onload = () => { st.img = im; }; im.src = u; }).catch(() => {}); });
+      const glow = document.createElement('canvas'); glow.width = glow.height = 64; { const g = glow.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, 'rgba(255,240,205,1)'); rg.addColorStop(.18, 'rgba(255,214,150,.75)'); rg.addColorStop(1, 'rgba(255,190,120,0)'); g.fillStyle = rg; g.fillRect(0, 0, 64, 64); }
+      /* le temps : arrivée des étoiles, puis un chapitre après l'autre, puis le cœur se ferme */
+      const per = Math.max(1.7, Math.min(3, 30 / K)), T0 = 3.2, TEND = T0 + K * per, TOTAL = TEND + 5.5;
+      const kEl = cap.querySelector('.k'), tEl = cap.querySelector('.t');
+      let shown = -2, done = false, t0 = performance.now(), raf = 0;
+      const setCap = (k, t) => { kEl.classList.remove('v'); tEl.classList.remove('v'); setTimeout(() => { kEl.textContent = k; tEl.textContent = t; if (k) kEl.classList.add('v'); if (t) tEl.classList.add('v'); }, 350); };
+      const finish = () => { if (done) return; done = true; cancelAnimationFrame(raf); el.classList.remove('on'); removeEventListener('resize', size); setTimeout(() => { el.remove(); resolve(); }, 1300); };
+      skip.onclick = finish;
+      const frame = (now) => {
+        const t = (now - t0) / 1000; ctx.clearRect(0, 0, W, H);
+        const bg = ctx.createRadialGradient(W / 2, H * .45, 0, W / 2, H * .45, Math.max(W, H) * .75); bg.addColorStop(0, '#111833'); bg.addColorStop(1, '#04060f'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+        /* plongée finale : tout grandit vers le centre */
+        const dive = Math.max(0, Math.min(1, (t - (TOTAL - 2.2)) / 2.2)), zoom = 1 + dive * dive * 5;
+        ctx.save(); ctx.translate(W / 2, H * .44); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H * .44);
+        dust.forEach((d) => { ctx.globalAlpha = .25 + .35 * (.5 + .5 * Math.sin(t * d.s + d.p)); ctx.fillStyle = '#cfd8ff'; ctx.fillRect(d.x * W, d.y * H, d.r, d.r); });
+        const memIn = Math.min(1, t / 2.6);
+        memStars.forEach((m) => { if (m.d > memIn) return; ctx.globalAlpha = (.35 + .4 * (.5 + .5 * Math.sin(t * 1.3 + m.p))) * (t > TEND ? 1 : .8); ctx.fillStyle = '#ffe9c4'; ctx.beginPath(); ctx.arc(m.x * W, m.y * H, m.r, 0, 6.29); ctx.fill(); });
+        /* le fil */
+        const prog = Math.max(0, (t - T0) / per), lit = Math.min(K, Math.floor(prog) + 1), closeT = Math.max(0, Math.min(1, (t - TEND) / 1.6));
+        ctx.globalAlpha = .85; ctx.strokeStyle = '#f3d79a'; ctx.lineWidth = 1.4; ctx.shadowColor = 'rgba(243,215,154,.8)'; ctx.shadowBlur = 8; ctx.beginPath();
+        for (let i = 0; i < lit; i++) { const P = place(pts[i]); if (i === 0) ctx.moveTo(P.x, P.y); else { const A = place(pts[i - 1]), f = i === lit - 1 && t < TEND ? Math.min(1, (prog - (lit - 1)) * 2.2) : 1; ctx.lineTo(A.x + (P.x - A.x) * f, A.y + (P.y - A.y) * f); } }
+        if (closeT > 0 && K > 1) { const A = place(pts[K - 1]), P = place(pts[0]); ctx.lineTo(A.x + (P.x - A.x) * closeT, A.y + (P.y - A.y) * closeT); }
+        if (t >= T0) ctx.stroke(); ctx.shadowBlur = 0;
+        /* les étoiles de l'histoire */
+        for (let i = 0; i < K; i++) {
+          if (t < T0 + i * per) break;
+          const P = place(pts[i]), age = t - (T0 + i * per), pulse = age < .6 ? 1 + (1 - age / .6) * 1.8 : 1 + .12 * Math.sin(t * 2 + i), big = (t > TEND ? 1.35 : 1) * pulse;
+          ctx.globalAlpha = 1; ctx.drawImage(glow, P.x - 16 * big, P.y - 16 * big, 32 * big, 32 * big);
+          /* la photo du chapitre, en médaillon, le temps du chapitre */
+          const st = steps[i], cur = i === lit - 1 && t < TEND;
+          if (st.img && cur) { const a = Math.min(1, age / .5) * Math.min(1, (per - age) / .5), R = Math.min(W, H) * .13; if (a > 0) { const cx = W / 2, cy = H * .44; ctx.save(); ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.29); ctx.clip(); const iw = st.img.naturalWidth, ih = st.img.naturalHeight, k = Math.max(2 * R / iw, 2 * R / ih); ctx.drawImage(st.img, cx - iw * k / 2, cy - ih * k / 2, iw * k, ih * k); ctx.restore(); ctx.globalAlpha = a * .7; ctx.strokeStyle = '#f3d79a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R + 3, 0, 6.29); ctx.stroke(); } }
+        }
+        ctx.restore(); ctx.globalAlpha = 1;
+        /* les légendes */
+        const want = t < T0 ? -1 : t < TEND ? lit - 1 : K;
+        if (want !== shown) { shown = want;
+          if (want === -1) setCap('', 'Notre histoire'); else if (want < K) setCap([steps[want].when, `${want + 1} / ${K}`].filter(Boolean).join(' · '), steps[want].title || ''); else setCap('', 'Notre château'); }
+        if (dive > .85) el.style.opacity = String(Math.max(0, 1 - (dive - .85) / .15));
+        if (t >= TOTAL) { finish(); return; }
+        raf = requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(() => { el.classList.add('on'); raf = requestAnimationFrame(frame); });
+    });
+  }
   async function playArrival() {
     if (S.tour) return;
     setVisit(true, S.isOwner);
-    await showWelcome();
-    await sleep(600);
+    await skyIntro().catch(() => {});
+    await sleep(300);
     if (S.visit) await autoVisit(true);
   }
   async function showNews(quiet) {
@@ -5805,8 +5894,9 @@ figure img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-rad
       /* la visite habituelle : la lettre, puis la balade automatique */
       const usualVisit = async () => {
         setVisit(true, S.isOwner); markTourSeen();
-        /* la lettre n'est plus montrée : la visite commence directement par la vidéo et la balade */
-        await sleep(600); markStorySeen(); await autoVisit(true);
+        /* la lettre n'est plus montrée : le ciel de souvenirs, puis la vidéo et la balade */
+        await skyIntro().catch(() => {});
+        await sleep(300); markStorySeen(); await autoVisit(true);
       };
       /* après le trophée de la chasse au cadre : la lettre et la balade, comme d'habitude */
       S.afterEnigme = () => { S.afterEnigme = null; usualVisit().catch(() => {}); };
