@@ -5527,8 +5527,8 @@ transformed = vec3(transformed.x * cos(ang), abs(transformed.x) * sin(ang), tran
   async function playArrival() {
     if (S.tour) return;
     setVisit(true, S.isOwner);
-    await motCard().catch(() => {});
     await skyIntro().catch(() => {});
+    await motCard().catch(() => {});
     await sleep(300);
     if (S.visit) await autoVisit(true);
   }
@@ -5932,9 +5932,9 @@ figure img{display:block;max-width:100%;max-height:80vh;margin:0 auto;border-rad
       /* la visite habituelle : la lettre, puis la balade automatique */
       const usualVisit = async () => {
         setVisit(true, S.isOwner); markTourSeen();
-        /* son mot et la case pour répondre, puis le ciel de souvenirs, puis la vidéo du hall et la balade comme d'habitude */
-        if (!S.isOwner) await motCard().catch(() => {});
+        /* le ciel de souvenirs, puis son mot et la case pour répondre, puis la vidéo du hall et la balade comme d'habitude */
         await skyIntro().catch(() => {});
+        if (!S.isOwner) await motCard().catch(() => {});
         await sleep(300); markStorySeen(); await autoVisit(true);
       };
       /* après le trophée de la chasse au cadre : la lettre et la balade, comme d'habitude */
